@@ -427,6 +427,31 @@ describe("ThreadPendingInteractionBanner presentation detail images", () => {
 });
 
 describe("ThreadPendingInteractionBanner collapsed strip", () => {
+  it("keeps all command lines available for approval despite a Russian heading", () => {
+    const command = "# Проверяю сборку\ncd app\npwd\npnpm test\npnpm lint";
+    renderBanner({
+      ...commandApproval,
+      payload: {
+        kind: "approval",
+        reason: null,
+        availableDecisions: ["allow_once", "deny"],
+        subject: {
+          kind: "command",
+          itemId: "cmd",
+          command,
+          cwd: null,
+          actions: [],
+          sessionGrant: null,
+        },
+      },
+    });
+    const preview = screen.getByTestId("command-preview");
+    expect(preview.textContent).toContain("pnpm test");
+    fireEvent.click(screen.getByRole("button", { name: "Show 1 more line" }));
+    expect(preview.querySelector("pre")?.textContent).toBe("$ " + command);
+    expect(mocks.resolveMutateAsync).not.toHaveBeenCalled();
+  });
+
   it("fits an inline question and a plugin card in the remaining footer space", () => {
     const observers = new Set<() => void>();
     vi.stubGlobal(

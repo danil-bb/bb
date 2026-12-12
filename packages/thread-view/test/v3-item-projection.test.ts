@@ -465,6 +465,126 @@ describe("v3 item projection", () => {
     expect(plainTitle(row)).toContain("(Outside of sandbox)");
   });
 
+  describe("Russian shell command headings", () => {
+    const title = "Проверяю сборку";
+    const script = "# " + title + "\ncd app\npnpm test --run";
+
+    function commandRow(command: string, description?: string) {
+      const event = createTimelineEventFactory({
+        threadId: "thread-1",
+        turnId: "turn-1",
+      });
+      const rendered = renderTimelineFixture({
+        events: [
+          event.turnStarted({ createdAt: 0 }),
+          event.commandStarted({
+            itemId: "cmd",
+            command,
+            description,
+            createdAt: 1_000,
+          }),
+          event.commandCompleted({
+            itemId: "cmd",
+            command,
+            aggregatedOutput: "result",
+            exitCode: 0,
+            createdAt: 1_500,
+          }),
+        ],
+        projectionOptions: { threadStatus: "idle", turnMessageDetail: "full" },
+      });
+      return workRow(rendered.rows, "command", "cmd");
+    }
+
+    it.each([
+      [script, script],
+      ["'" + script, "'" + script],
+      ['"' + script, '"' + script],
+      ["/bin/zsh -lc '" + script + "'", script],
+      [script.replaceAll("\n", "\r\n"), script.replaceAll("\n", "\r\n")],
+    ])(
+      "uses only the first line for the title and keeps the full script for %j",
+      (input, expected) => {
+        const source = commandRow(input);
+        const [view] = buildTimelineViewRows([source]);
+        expect(view && plainTitle(view)).toBe(title);
+        expect(view).toMatchObject({
+          command: expected,
+          output: "result",
+          activityIntents: [],
+        });
+        expect(source.description).toBeNull();
+      },
+    );
+
+    it("keeps live status, errors and sandbox badges", () => {
+      const source = commandRow(script);
+      const [pending] = buildTimelineViewRows([
+        { ...source, status: "pending", completedAt: null, exitCode: null },
+      ]);
+      const [failed] = buildTimelineViewRows([
+        {
+          ...source,
+          status: "error",
+          exitCode: 1,
+          presentation: SANDBOX_ESCAPED_COMMAND_PRESENTATION,
+        },
+      ]);
+      expect(pending && plainTitle(pending)).toBe(title);
+      expect(failed && plainTitle(failed)).toBe(
+        title + " (Outside of sandbox) (error)",
+      );
+    });
+
+    it("prefers native descriptions and keeps described reads expandable", () => {
+      const description = "Читаю отчёт";
+      for (const command of [script, "cat report.txt"]) {
+        const source = commandRow(command, description);
+        const [view] = buildTimelineViewRows([source]);
+        expect(view && plainTitle(view)).toBe(description);
+        expect(view).toMatchObject({ command, activityIntents: [] });
+      }
+    });
+
+    it.each(["denied", "waiting_for_approval"] as const)(
+      "shows the complete command when approval is %s",
+      (approvalStatus) => {
+        for (const source of [
+          commandRow(script),
+          commandRow("'" + script),
+          commandRow("cat report.txt", "Читаю отчёт"),
+        ]) {
+          const [view] = buildTimelineViewRows([{ ...source, approvalStatus }]);
+          expect(view && plainTitle(view)).toContain(
+            source.command.replaceAll("\n", " "),
+          );
+          expect(view).toMatchObject({
+            command: source.command,
+            activityIntents: [],
+            approvalStatus,
+          });
+        }
+      },
+    );
+
+    it.each([
+      "pnpm test",
+      "#!/bin/sh\npnpm test",
+      "# Note\npnpm test",
+      "# Проверяю\n# Следом комментарий",
+      "echo 1\n" + script,
+      "# Проверяю\u202eсборку\npnpm test",
+      "# Меняю\tнастройки\npnpm test",
+      "# Проверяю сборку\t\npnpm test",
+      "# Без команды",
+      "# Строка\\\npnpm test",
+      "# " + "Я".repeat(141) + "\npnpm test",
+    ])("preserves ordinary command rendering for %j", (command) => {
+      const source = commandRow(command);
+      expect(buildTimelineViewRows([source])).toEqual([source]);
+    });
+  });
+
   it("carries a command description from the started item onto the row title", () => {
     const event = createTimelineEventFactory({ threadId: "thread-1" });
     const rendered = renderTimelineFixture({

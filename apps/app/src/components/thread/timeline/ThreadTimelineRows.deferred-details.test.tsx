@@ -52,6 +52,48 @@ afterEach(() => {
 });
 
 describe("deferred timeline details", () => {
+  it("shows a Russian heading and reveals the complete script on click", async () => {
+    const command = "# Проверяю сборку\ncd app\npnpm test --run";
+    const row = commandRow({ command, output: "TEST OUTPUT", durationMs: 200 });
+    const { container } = renderRow(row, new Set());
+    const heading = await screen.findByText("Проверяю сборку");
+    expect(container.textContent).not.toContain("pnpm test");
+    expect(container.textContent).not.toContain("TEST OUTPUT");
+
+    fireEvent.click(heading);
+    expect(await screen.findByText("TEST OUTPUT")).toBeTruthy();
+    expect(container.textContent).toContain("$ " + command);
+  });
+
+  it("recognizes a quoted Codex preview and fetches the complete command", async () => {
+    const command =
+      "'# Проверяю файлы\ncat " + "report.txt ".repeat(110) + 'last.txt"';
+    const loaded = commandRow({
+      command,
+      output: "FULL REPORT",
+      threadId: "thr_main",
+      turnId: "turn_1",
+    });
+    timelineTurnSummaryDetails.mockResolvedValue({
+      olderCursor: null,
+      rows: [loaded],
+    });
+    const { container } = renderRow(
+      {
+        ...loaded,
+        command: command.slice(0, 300),
+        output: "",
+        contentDeferred: true,
+      },
+      new Set(),
+    );
+    const heading = await screen.findByText("Проверяю файлы");
+    expect(container.textContent).not.toContain("report.txt");
+    fireEvent.click(heading);
+    expect(await screen.findByText("FULL REPORT")).toBeTruthy();
+    expect(container.textContent).toContain("$ " + command);
+  });
+
   it("loads a settled delegation's children by call when it is expanded", async () => {
     const deferred = delegationRow({
       callId: "agent-call",

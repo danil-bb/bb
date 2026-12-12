@@ -932,10 +932,33 @@ export function createTimelineViewRowsCache(): TimelineViewRowsCache {
   return new WeakMap();
 }
 
+function russianShellHeading(command: string): string | null {
+  const heading = /^['"]?# ([А-Яа-яЁё][^\r\n]{2,139})\r?\n\s*[^#\s]/u.exec(
+    command,
+  )?.[1];
+  if (!heading || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(heading)) return null;
+  const text = heading.trimEnd();
+  return text.length < 3 || text.endsWith("\\") ? null : text;
+}
+
 function toTimelineViewWorkRow(
   row: TimelineWorkRow,
   cache: TimelineViewRowsCache,
 ): TimelineViewWorkRow {
+  if (row.workKind === "command") {
+    const heading = russianShellHeading(row.command);
+    const describedIntent =
+      row.activityIntents.length > 0 &&
+      /^[А-Яа-яЁё]/u.test(row.description ?? "");
+    if (heading !== null || describedIntent) {
+      return {
+        ...row,
+        description:
+          row.description ?? (row.approvalStatus === null ? heading : null),
+        activityIntents: [],
+      };
+    }
+  }
   if (row.workKind !== "delegation") {
     return row;
   }
